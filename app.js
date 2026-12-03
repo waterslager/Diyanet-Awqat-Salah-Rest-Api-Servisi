@@ -56,6 +56,16 @@ let retryCount = 0;
 let cachedNextEvent = null;
 let lastScanAt = 0;
 let sunriseAt = 0; // güneş doğunca "dönem" değişir; o an beklemeden yeniden taranır
+let lastHighlightKey = null;
+let lastGridDateKey = null;
+let sourceToken = 0;
+let ilChangeToken = 0;
+let lastIlAd = null;
+let lastResumeAt = 0;
+let illerLoaded = true;
+const SESSION_SRC_KEY = "kiyamul-leyl.session.source";
+const SESSION_IL_KEY = "kiyamul-leyl.session.il";
+const IL_PREF_KEY = "kiyamul-leyl.ilpref.v1";
 
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; }; // aynı metni her saniye yeniden yazmaz
 const TIME_ELS = ["teheccudTime", "arasiTime", "seherTime", "sabahTime", "camideTime", "imsakMiniTime", "gunesMiniTime"]
@@ -693,8 +703,6 @@ function formatRemain(ms) {
 }
 
 const GRID_KEYS = ["imsak", "gunes", "ogle", "ikindi", "aksam", "yatsi"];
-let lastHighlightKey = null;
-let lastGridDateKey = null;
 
 function getTodayData() {
   if (!state.times || !state.times.length) return null;
@@ -931,11 +939,6 @@ function updateSourceUI() {
   fitSourceNote();
 }
 
-let sourceToken = 0;
-const SESSION_SRC_KEY = "kiyamul-leyl.session.source";
-const SESSION_IL_KEY = "kiyamul-leyl.session.il";
-const IL_PREF_KEY = "kiyamul-leyl.ilpref.v1";
-let lastIlAd = null;
 function rememberIl(ilAd) {
   if (!ilAd) return;
   lastIlAd = ilAd;
@@ -1014,7 +1017,6 @@ async function activateSource(newSrc, initial) {
   await loadAndRender();
 }
 
-let ilChangeToken = 0;
 function onIlChange(e) {
   const sel = e.target;
   updateIlCityDisplay();
@@ -1069,8 +1071,6 @@ async function selectIl(ilId, ilAd) {
   }
 }
 
-let lastResumeAt = 0;
-let illerLoaded = true;
 async function retryIllerIfNeeded() {
   if (illerLoaded) return;
   illerLoaded = true;
