@@ -122,6 +122,16 @@ test("Diğer hatalar: izinsiz adres, sunucu hatası, beklenmeyen yanıt, ağ yok
   assert.equal(a.ogeAl("report").hidden, true);
 });
 
+test("Çok fazla yanlış deneme (429): Worker'ın mesajı gösterilir, kayıtlı şifre silinmez", async () => {
+  const a = yukle("kota.js", { onDepo: { "kota.key.v1": "sifrem" } });
+  await bekle();
+  a.fetchAyarla(async () => yanit({ success: false, message: "Çok fazla yanlış şifre denemesi. 10 dakika sonra tekrar deneyin" }, { durum: 429 }));
+  await a.js("load()");
+  assert.equal(mesaj(a), "Çok fazla yanlış şifre denemesi. 10 dakika sonra tekrar deneyin");
+  assert.equal(a.depo.getItem("kota.key.v1"), "sifrem");
+  assert.equal(a.ogeAl("report").hidden, true);
+});
+
 test("Sayfa yanlış adresten açılmışsa ağ hatasında nedeni söyler", async () => {
   const a = yukle("kota.js", { origin: "https://baska.example" });
   await bekle();

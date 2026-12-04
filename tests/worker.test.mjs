@@ -332,3 +332,146 @@ test("Durum sayfası sürümü dosyadaki SURUM ile aynıdır", async (t) => {
   const surum = Number(/const SURUM = (\d+);/.exec(oku("worker.js"))[1]);
   assert.equal((await govde(await w.istek("status=1"))).surum, surum);
 });
+
+// ---------- yanlış şifre denemesi sınırı ----------
+const DOGRU = { Authorization: "Bearer dogru-sifre" };
+const YANLIS = { Authorization: "Bearer yanlis" };
+const kotaIstegi = (w, baslik, ek = {}) => w.istek("kota=1", { baslik, ...ek });
+async function yanlisDene(w, adet, ekBaslik = {}) {
+  const kodlar = [];
+  for (let i = 0; i < adet; i++) kodlar.push((await kotaIstegi(w, { ...YANLIS, ...ekBaslik })).status);
+  return kodlar;
+}
+
+test("5 yanlış şifreden sonra 429 gelir; kilit sürerken doğru şifre de kabul edilmez; Diyanet'e gidilmez", async (t) => {
+  const { d, w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  assert.deepEqual(await yanlisDene(w, 5), [403, 403, 403, 403, 403]);
+  const r = await kotaIstegi(w, YANLIS);
+  assert.equal(r.status, 429);
+  const j = await govde(r);
+  assert.equal(j.success, false);
+  assert.match(j.message, /^Çok fazla yanlış şifre denemesi\. 10 dakika sonra tekrar deneyin$/);
+  const bekle = Number(r.headers.get("Retry-After"));
+  assert.ok(bekle > 0 && bekle <= 600, "Retry-After " + bekle);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 429); // doğru şifre de reddedilir
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), w.origin);   // CORS/güvenlik başlıkları 429'da da var
+  assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(d.cagrilar.length, 0);
+});
+
+test("Kilit süresi dolunca doğru şifre yeniden çalışır", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await yanlisDene(w, 5);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 429);
+  saatiIlerlet(9 * DK);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 429);
+  saatiIlerlet(2 * DK);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 200);
+  assert.deepEqual(await yanlisDene(w, 5), [403, 403, 403, 403, 403]); // sayaç sıfırdan başlar
+});
+
+test("Normal vakit istekleri ve anahtarsız durum sayfası kilitten etkilenmez", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await yanlisDene(w, 6);
+  assert.equal((await w.istek("stateId=539")).status, 200);
+  assert.equal((await w.istek("status=1")).status, 200);
+  assert.equal((await w.istek("stateId=539&nocache=1")).status, 200);
+});
+
+test("Anahtar hiç gönderilmeyen istekler (ilk ziyaret) yanlış deneme sayılmaz", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  for (let i = 0; i < 12; i++) assert.equal((await kotaIstegi(w, {})).status, 403);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 200);
+});
+
+test("Doğru şifre sayaç sıfırlar: 4 yanlış + doğru + 4 yanlış kilitlemez", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await yanlisDene(w, 4);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 200);
+  assert.deepEqual(await yanlisDene(w, 4), [403, 403, 403, 403]);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 200);
+});
+
+test("Kilit adrese özeldir: başka adres etkilenmez", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await yanlisDene(w, 6, { "CF-Connecting-IP": "203.0.113.5" });
+  assert.equal((await kotaIstegi(w, { ...DOGRU, "CF-Connecting-IP": "203.0.113.5" })).status, 429);
+  assert.equal((await kotaIstegi(w, { ...DOGRU, "CF-Connecting-IP": "203.0.113.6" })).status, 200);
+});
+
+test("IPv6'da aynı /64 bloğu tek adres sayılır (yazım biçimi fark etmez)", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  const ipler = ["2001:db8::1", "2001:0db8:0:0::2", "2001:DB8:0:0:aaaa:bbbb:cccc:dddd", "2001:db8:0:0:1::5", "2001:db8::9"];
+  for (const ip of ipler) await kotaIstegi(w, { ...YANLIS, "CF-Connecting-IP": ip });
+  assert.equal((await kotaIstegi(w, { ...DOGRU, "CF-Connecting-IP": "2001:db8::77" })).status, 429);
+  assert.equal((await kotaIstegi(w, { ...DOGRU, "CF-Connecting-IP": "2001:db8:0:1::1" })).status, 200); // başka /64
+});
+
+test("Adres çubuğundan ?key= ile yapılan yanlış denemeler de sayılır (vakit ve durum adresinde dahil)", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await w.istek("stateId=539&key=a", { originGonder: false });
+  await w.istek("stateId=539&key=b", { originGonder: false });
+  await w.istek("status=1&key=c");
+  await w.istek("kota=1&key=d");
+  await w.istek("stateId=539&key=e", { originGonder: false });
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 429);
+  assert.equal((await w.istek("stateId=539&key=dogru-sifre", { originGonder: false })).status, 429);
+});
+
+test("Ayarlar: KEY_FAIL_LIMIT ve KEY_FAIL_WINDOW_MIN değiştirilebilir; geçersiz değer varsayılana döner", async (t) => {
+  const ozel = await ortam(t, {}, { KOTA_KEY: "dogru-sifre", KEY_FAIL_LIMIT: "2", KEY_FAIL_WINDOW_MIN: "1" });
+  assert.deepEqual(await yanlisDene(ozel.w, 2), [403, 403]);
+  const r = await kotaIstegi(ozel.w, DOGRU);
+  assert.equal(r.status, 429);
+  assert.match((await govde(r)).message, /1 dakika sonra/);
+  saatiIlerlet(61 * 1000);
+  assert.equal((await kotaIstegi(ozel.w, DOGRU)).status, 200);
+
+  const gecersiz = await ortam(t, {}, { KOTA_KEY: "dogru-sifre", KEY_FAIL_LIMIT: "0", KEY_FAIL_WINDOW_MIN: "abc" });
+  assert.deepEqual(await yanlisDene(gecersiz.w, 5), [403, 403, 403, 403, 403]);
+  assert.equal((await kotaIstegi(gecersiz.w, DOGRU)).status, 429);
+});
+
+test("KOTA_KEY tanımlı değilse sınır devreye girmez", async (t) => {
+  const { w } = await ortam(t);
+  for (let i = 0; i < 12; i++) assert.equal((await kotaIstegi(w, YANLIS)).status, 200);
+});
+
+test("KV bağlı değilken de çalışır (bellek yedeği)", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" }, { kvYok: true });
+  await yanlisDene(w, 5);
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 429);
+});
+
+test("Kilitliyken durum sayfası da anahtarlı istekte 429 verir; ayar değerleri durum sayfasında görünür", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre", KEY_FAIL_LIMIT: "3" });
+  const j = await govde(await w.istek("status=1", { baslik: DOGRU }));
+  assert.equal(j.yanlis_sifre_limit, 3);
+  assert.equal(j.yanlis_sifre_kilit_dk, 10);
+  await yanlisDene(w, 3);
+  assert.equal((await w.istek("status=1", { baslik: DOGRU })).status, 429);
+});
+
+test("Kilit KV'ye yalnızca yanlış denemede yazılır; kilitliyken ve normal isteklerde yazılmaz", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await w.istek("stateId=539");
+  const once = [...w.kv.m.keys()].filter((k) => k.startsWith("kfail:")).length;
+  assert.equal(once, 0);
+  await yanlisDene(w, 5);
+  const yazimlar = new Map([...w.kv.m].filter(([k]) => k.startsWith("kfail:")));
+  assert.equal(yazimlar.size, 1);
+  const kayit = JSON.parse([...yazimlar.values()][0].d);
+  assert.equal(kayit.n, 5);
+  for (let i = 0; i < 20; i++) await kotaIstegi(w, YANLIS); // kilitli: sayaç artmaz
+  assert.equal(JSON.parse(w.kv.m.get([...yazimlar.keys()][0]).d).n, 5);
+});
+
+test("Kilit ilk yanlış denemeden itibaren 10 dk sürer; sonraki denemeler süreyi uzatmaz", async (t) => {
+  const { w } = await ortam(t, {}, { KOTA_KEY: "dogru-sifre" });
+  await yanlisDene(w, 1);
+  saatiIlerlet(9 * DK);
+  await yanlisDene(w, 4);                       // 5. yanlış deneme: kilit başladı, bitişi ilk denemeden 10 dk sonra
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 429);
+  saatiIlerlet(2 * DK);                         // ilk denemeden 11 dk sonra
+  assert.equal((await kotaIstegi(w, DOGRU)).status, 200);
+});
