@@ -19,6 +19,10 @@
 //   KOTA_KEY             tanımlıysa /?kota=1 yalnızca doğru anahtarla yanıt verir: "Authorization: Bearer <KOTA_KEY>" başlığı
 //                        (adres çubuğunda denemek için &key=<değer> de çalışır; ama adres loglara girer)
 //                        Aynı anahtar /?status=1 ayrıntılarını da korur (anahtarsız istek yalnızca {success, surum} görür).
+//   KEY_FAIL_LIMIT       aynı adresten (IPv6'da /64 bloğu) KOTA_KEY için en çok kaç YANLIŞ deneme yapılabileceği (varsayılan 5).
+//                        Dolunca süre bitene kadar kota ve anahtarlı istekler 429 alır; bu sürede doğru şifre de kabul edilmez.
+//                        Normal vakit istekleri (anahtarsız) bundan etkilenmez.
+//   KEY_FAIL_WINDOW_MIN  yanlış denemelerin sayıldığı ve kilidin sürdüğü süre, dakika (varsayılan 10)
 //   Kalan hak kontrolü: https://<worker-adresi>/?status=1&stateId=539&key=<KOTA_KEY>  (bugun_cekim / gunluk_limit)
 //
 // Yanıt başlıkları: X-Source = live | cache | cache-throttled | stale | limit ,  X-Cached-At = verinin alındığı an (ms),
@@ -31,7 +35,7 @@ const STALE_TTL = 35 * 24 * 60 * 60;       // yedek olarak 35 gün saklanır
 const CITY_TTL = 30 * 24 * 60 * 60;        // il -> merkez ilçe eşleşmesi 30 gün
 const TOKEN_TTL = 25 * 60;                 // erişim anahtarı 25 dk
 const FAIL_COOLDOWN = 10 * 60;             // Diyanet hata verirse 10 dk yeniden denenmez ("anlık canlı" isteği bu beklemeyi atlar)
-const SURUM = 24;                        // durum sayfasında görünen sürüm numarası
+const SURUM = 25;                        // durum sayfasında görünen sürüm numarası
 const RECHECK_MS = 60 * 60 * 1000;         // yarının kaydı eksikse en sık saatte bir yenilenir
 const FETCH_TIMEOUT_MS = 9000;             // Diyanet'e her istek için en çok bekleme
 
@@ -48,6 +52,8 @@ const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 
 // Not: DAILY_LIVE_LIMIT=0 "sınırsız" demek değildir; 0 veya geçersiz değer varsayılan 10'a döner.
 const liveLimit = (env) => num(env.DAILY_LIVE_LIMIT, 10);
 const totalLimit = (env) => num(env.DAILY_TOTAL_LIMIT, 0); // 0 = toplam sınır yok (kota il bazında)
+const keyFailLimit = (env) => num(env.KEY_FAIL_LIMIT, 5);
+const keyFailWindowMs = (env) => num(env.KEY_FAIL_WINDOW_MIN, 10) * 60 * 1000;
 
 async function cget(env, key) {
   if (env.CACHE) { try { const v = await env.CACHE.get(key, "json"); if (v !== null && v !== undefined) return v; } catch (e) {} }
@@ -272,11 +278,46 @@ async function takeLiveSlot(env, cityId) {
   return "";
 }
 
-// KOTA_KEY'i önce Authorization: Bearer başlığından okur (URL'ye ve loglara girmez); adres çubuğundan denemek için ?key= de çalışır.
+// Sunulan anahtarı önce Authorization: Bearer başlığından okur (URL'ye ve loglara girmez); adres çubuğundan denemek için ?key= de çalışır.
+function presentedKey(request, url) {
+  const m = /^Bearer\s+(.+)$/i.exec(request.headers.get("Authorization") || "");
+  return m ? m[1].trim() : (url.searchParams.get("key") || "");
+}
+
 function keyOk(request, url, env) {
   if (!env.KOTA_KEY) return true;
-  const m = /^Bearer\s+(.+)$/i.exec(request.headers.get("Authorization") || "");
-  return safeEq(m ? m[1].trim() : (url.searchParams.get("key") || ""), env.KOTA_KEY);
+  return safeEq(presentedKey(request, url), env.KOTA_KEY);
+}
+
+// Deneme sayacı için istemci kimliği. IPv6'da aynı /64 bloğu tek adres sayılır (blok içinde adres değiştirerek sınırı aşmak zorlaşır).
+function clientId(request) {
+  const ip = (request.headers.get("CF-Connecting-IP") || "").trim().toLowerCase();
+  if (!ip) return "bilinmiyor";
+  if (!ip.includes(":") || ip.includes(".")) return ip; // IPv4 (ya da IPv4 eşlemeli)
+  const [bas, son] = ip.split("::");
+  const b = bas ? bas.split(":") : [];
+  const s = son ? son.split(":") : [];
+  const tam = ip.includes("::") ? b.concat(Array(Math.max(0, 8 - b.length - s.length)).fill("0"), s) : b;
+  return tam.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":");
+}
+
+// Yanlış şifre denemesi sınırı (kaba kuvvet koruması). Yalnızca KOTA_KEY tanımlıyken ve istek kota sayfasına ya da bir anahtar sunuyorsa devreye girer;
+// anahtarsız vakit istekleri hiç etkilenmez. Kilit sürerken doğru şifre de kabul edilmez (yoksa saldırgan kilit sırasında denemeye devam eder).
+// Sayaç aynı KV/bellek yedeğini kullanır; KV atomik olmadığından eşzamanlı denemelerde birkaç fazla deneme geçebilir (yaklaşık sınır).
+// Kilitliyse kalan saniyeyi, değilse 0 döner.
+async function keyAttemptGate(request, url, env) {
+  if (!env.KOTA_KEY) return 0;
+  const sunulan = presentedKey(request, url);
+  if (url.searchParams.get("kota") !== "1" && !sunulan) return 0;
+  const key = "kfail:" + clientId(request), now = Date.now();
+  const rec = await cget(env, key);
+  const aktif = rec && rec.until > now ? rec : null;
+  if (aktif && aktif.n >= keyFailLimit(env)) return Math.ceil((aktif.until - now) / 1000);
+  if (!sunulan) return 0; // anahtar sunulmadı (ilk ziyaret): deneme sayılmaz
+  if (keyOk(request, url, env)) { if (aktif) await cdel(env, key); return 0; }
+  const yeni = aktif ? { n: aktif.n + 1, until: aktif.until } : { n: 1, until: now + keyFailWindowMs(env) };
+  await cset(env, key, yeni, Math.ceil((yeni.until - now) / 1000));
+  return 0;
 }
 
 // Sabit süreli karşılaştırma: yanıt süresinden anahtar tahmin edilemesin.
@@ -329,6 +370,11 @@ async function handle(request, env, allowed, reqOrigin) {
 
   const url = new URL(request.url);
 
+  const kilit = await keyAttemptGate(request, url, env);
+  if (kilit) {
+    return json({ success: false, message: "Çok fazla yanlış şifre denemesi. " + Math.ceil(kilit / 60) + " dakika sonra tekrar deneyin" }, 429, { "Retry-After": String(kilit) });
+  }
+
   if (url.searchParams.get("kota") === "1") {
     if (!keyOk(request, url, env)) return json({ success: false, message: "Bu sayfa için anahtar gerekli" }, 403);
     try { return await kotaData(env, url); }
@@ -347,6 +393,8 @@ async function handle(request, env, allowed, reqOrigin) {
       nocache_dk: num(env.NOCACHE_MIN_MINUTES, 0),
       gunluk_limit: liveLimit(env),
       gunluk_toplam_limit: totalLimit(env) || "yok",
+      yanlis_sifre_limit: keyFailLimit(env),
+      yanlis_sifre_kilit_dk: keyFailWindowMs(env) / 60000,
       bugun_toplam_cekim: Number(await cget(env, "cnt:all:" + istanbulKey(0))) || 0
     };
     const sid = url.searchParams.get("stateId");
