@@ -313,7 +313,6 @@ select {
     font-weight: 700;
     margin-bottom: 9px;
 }
-.sabah-camide-card.camide-imsak .time-row { visibility: hidden; }
 .sabah-camide-card .time-row {
     display: flex;
     align-items: center;
@@ -349,6 +348,7 @@ select {
     display: grid;
     grid-template-rows: auto auto;
     gap: 1px;
+    min-width: 0;
 }
 .sabah-camide-card .dk-title {
     font-size: 8.5px;
@@ -367,7 +367,6 @@ select {
 .sabah-camide-card .dk-label {
     font-size: 8px;
     color: var(--accent-blue-soft);
-    white-space: nowrap;
 }
 .sabah-camide-card .dk-input {
     width: 23.5px;

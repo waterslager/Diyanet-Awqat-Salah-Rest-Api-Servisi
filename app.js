@@ -18,12 +18,14 @@ if (!getComputedStyle(document.documentElement).getPropertyValue("--bg-1").trim(
 // Depolama erişimi: gizli mod / dolu kota gibi durumlarda hata fırlatmaz.
 const webStore = (name) => ({
   get(k) { try { return window[name].getItem(k); } catch (e) { return null; } },
-  set(k, v) { try { window[name].setItem(k, v); } catch (e) { /* yok say */ } }
+  set(k, v) { try { window[name].setItem(k, v); } catch (e) { /* yok say */ } },
+  remove(k) { try { window[name].removeItem(k); } catch (e) { /* yok say */ } }
 });
 const local = webStore("localStorage"), session = webStore("sessionStorage");
 
 const STORAGE_KEY = "kiyamul-leyl.location.v1";
-const OFFSET_STORAGE_KEY = "kiyamul-leyl.sabahOffset.v1";
+const OFFSET_KEYS = { gunes: "kiyamul-leyl.sabahOffset.gunes.v2", imsak: "kiyamul-leyl.sabahOffset.imsak.v2" }; // her camide seçeneğinin süresi ayrı saklanır
+const LEGACY_OFFSET_KEY = "kiyamul-leyl.sabahOffset.v1"; // eski sürüm: güneşe göre tek değer (açılışta taşınır)
 const CAMIDE_MODE_KEY = "kiyamul-leyl.camideMode.v1";
 let camideMode = "gunes"; // "gunes": güneşten 30 dk önce · "imsak": imsaktan 30 dk sonra
 const stateSelect = document.getElementById("stateSelect");
@@ -410,33 +412,44 @@ const TR_DAYS   = ["Pazar","Pazartesi","Salı","Çarşamba","Perşembe","Cuma","
 function formatDate(d) { return `${d.getUTCDate()} ${TR_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${TR_DAYS[d.getUTCDay()]}`; }
 
 const SABAH_OFFSET_MIN = 1;
-let offsetDayMax = null;
-function getOffsetMax() { return offsetDayMax || Infinity; }
+const CAMIDE_MIN = 30;             // camide farz vakti: güneşten 30 dk önce ya da imsaktan 30 dk sonra
+const IMSAK_MODU_OFFSET_MAX = 120; // "imsaktan 30 dk sonra" seçiliyken kutuya en çok yazılabilen dakika (camide vaktinden geriye)
+let offsetDayMax = null;           // "güneşten 30 dk önce" seçiliyken o günün sınırı: camide vakti ile imsak arası (dk)
+
+// Süre kutusunun sınırı (dk). Aşılırsa saat sınırda kalır ve kutuya sınır değeri yazılır.
+// Güneş modunda sınır imsak vaktidir (o günün camide vakti–imsak farkı); imsak modunda 120 dk'dır.
+function getOffsetMax() { return camideMode === "imsak" ? IMSAK_MODU_OFFSET_MAX : (offsetDayMax || Infinity); }
+function offsetLimitText() {
+  return camideMode === "imsak"
+    ? "En fazla " + IMSAK_MODU_OFFSET_MAX + " dk girilebilir."
+    : "Bugün için en fazla " + offsetDayMax + " dk girilebilir (imsak vaktine kadar).";
+}
 function applyOffsetLimit(period) {
   const day = period && period.imsakDay;
   const imsak = day ? parseTime(day.imsak, day.date) : null;
   const gunes = day ? parseTime(day.gunes, day.date) : null;
-  const diff = (imsak && gunes) ? Math.floor((gunes.getTime() - imsak.getTime()) / 60000) : 0;
+  const diff = (imsak && gunes) ? Math.floor((gunes.getTime() - imsak.getTime()) / 60000) - CAMIDE_MIN : 0;
   offsetDayMax = diff >= SABAH_OFFSET_MIN ? diff : null;
-  if (offsetDayMax) {
-    dkInput.max = String(offsetDayMax);
-    dkInput.title = "Bugün için en fazla " + offsetDayMax + " dk (imsak vaktine kadar)";
+  const max = getOffsetMax();
+  if (Number.isFinite(max)) {
+    dkInput.max = String(max);
+    dkInput.title = offsetLimitText();
   } else {
     dkInput.removeAttribute("max");
     dkInput.removeAttribute("title");
   }
-  if (offsetDayMax && document.activeElement !== dkInput) {
+  if (Number.isFinite(max) && document.activeElement !== dkInput) {
     const v = parseInt(dkInput.value, 10);
-    if (!isNaN(v) && v > offsetDayMax) {
-      dkInput.value = String(offsetDayMax);
-      local.set(OFFSET_STORAGE_KEY, dkInput.value);
+    if (!isNaN(v) && v > max) {
+      dkInput.value = String(max);
+      local.set(OFFSET_KEYS[camideMode], dkInput.value);
     }
   }
 }
 function showOffsetLimitNote() {
-  if (!offsetDayMax) return;
+  if (!Number.isFinite(getOffsetMax())) return;
   if (statusDiv.textContent.trim()) return;
-  const msg = "Bugün için en fazla " + offsetDayMax + " dk girilebilir (imsak vaktine kadar).";
+  const msg = offsetLimitText();
   setStatus(msg, false);
   setTimeout(() => { if (statusDiv.textContent === msg) setStatus(""); }, 4000);
 }
@@ -448,8 +461,9 @@ function getSabahOffset() {
 function clampOffsetInput(el, final) {
   const v = parseInt(el.value, 10);
   if (isNaN(v)) return false;
+  const max = getOffsetMax();
   let c = v;
-  if (v > getOffsetMax()) c = getOffsetMax();
+  if (v > max) c = max;
   else if (final && v < SABAH_OFFSET_MIN) c = SABAH_OFFSET_MIN;
   if (c === v) return false;
   el.value = c;
@@ -500,10 +514,10 @@ function calcDerived(period) {
   if (!Number.isFinite(nightMs) || nightMs <= 0) return null;
   const seher    = new Date(imsak.getTime() - Math.floor(nightMs / 6));
   const teheccud = new Date(imsak.getTime() - Math.floor(nightMs / 3));
+  const cami     = new Date(camideMode === "imsak" ? imsak.getTime() + CAMIDE_MIN * 60 * 1000 : gunes.getTime() - CAMIDE_MIN * 60 * 1000);
   const sabahOnce = getSabahOffset();
-  const sabahRaw = sabahOnce ? new Date(gunes.getTime() - sabahOnce * 60 * 1000) : imsak;
-  const sabah    = sabahRaw < imsak ? imsak : sabahRaw;
-  const cami     = camideMode === "imsak" ? new Date(imsak.getTime() + 30 * 60 * 1000) : new Date(gunes.getTime() - 30 * 60 * 1000);
+  const sabahRaw = sabahOnce ? new Date(cami.getTime() - sabahOnce * 60 * 1000) : imsak; // süre, camide vaktinden geriye sayılır
+  const sabah    = camideMode === "gunes" && sabahRaw < imsak ? imsak : sabahRaw;        // güneş modunda imsaktan önceye inmez
   return { teheccud, seher, sabah, cami, imsak, aksam, gunes };
 }
 
@@ -841,17 +855,33 @@ function tickCountdown() {
 
 function onOffsetChange() {
   if (clampOffsetInput(dkInput)) showOffsetLimitNote();
-  local.set(OFFSET_STORAGE_KEY, dkInput.value);
+  local.set(OFFSET_KEYS[camideMode], dkInput.value);
   if (state.times) {
     const period = findActivePeriod(state.times);
     if (period) render(period);
   }
 }
 
+// Seçili camide seçeneğinin kayıtlı süresini kutuya yazar (her seçeneğin süresi ayrı tutulur).
+function loadOffsetForMode() {
+  const saved = local.get(OFFSET_KEYS[camideMode]);
+  dkInput.value = saved !== null ? saved : "";
+  if (clampOffsetInput(dkInput, true)) local.set(OFFSET_KEYS[camideMode], dkInput.value);
+}
+
+// Eski sürüm tek değeri güneşe göre saklıyordu. Hesap artık camide vaktini baz aldığından, uyanma saati değişmesin diye 30 dk düşülerek taşınır.
+function migrateLegacyOffset() {
+  const eski = local.get(LEGACY_OFFSET_KEY);
+  if (eski === null) return;
+  const n = parseInt(eski, 10);
+  if (!isNaN(n) && n > 0 && local.get(OFFSET_KEYS.gunes) === null) local.set(OFFSET_KEYS.gunes, String(Math.max(n - CAMIDE_MIN, SABAH_OFFSET_MIN)));
+  local.remove(LEGACY_OFFSET_KEY);
+}
+
 function setCamideMode(mode, save) {
   camideMode = mode === "imsak" ? "imsak" : "gunes";
-  document.querySelector(".sabah-camide-card").classList.toggle("camide-imsak", camideMode === "imsak");
   document.querySelectorAll(".camide-opt").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === camideMode)));
+  loadOffsetForMode();
   if (save) {
     local.set(CAMIDE_MODE_KEY, camideMode);
     const period = state.times && findActivePeriod(state.times);
@@ -860,15 +890,10 @@ function setCamideMode(mode, save) {
 }
 
 async function init() {
+  migrateLegacyOffset();
   setCamideMode(local.get(CAMIDE_MODE_KEY));
   document.querySelectorAll(".camide-opt").forEach((b) => b.addEventListener("click", () => setCamideMode(b.dataset.mode, true)));
   stateSelect.addEventListener("change", onIlChange);
-
-  const savedOffset = local.get(OFFSET_STORAGE_KEY);
-  if (savedOffset !== null) {
-    dkInput.value = savedOffset;
-    if (clampOffsetInput(dkInput, true)) local.set(OFFSET_STORAGE_KEY, dkInput.value);
-  }
 
   dkInput.addEventListener("input", onOffsetChange);
   dkInput.addEventListener("change", () => {
