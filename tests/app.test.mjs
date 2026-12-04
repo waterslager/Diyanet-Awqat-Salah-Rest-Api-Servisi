@@ -79,30 +79,107 @@ test("Liste sınırları: ilk gün gün doğmadan veri yok; son gün gün doğdu
 });
 
 // ---------- sabah ve camide ----------
-test("Sabah namazı: süre girilmezse imsak, girilirse güneşten önce; imsaktan öne geçemez", () => {
-  const ac = (deger) => { const a = hazir(yerel("03.12", "10:00")); a.js(`dkInput.value = ${JSON.stringify(deger)}`); return goster(a).sabahTime; };
-  assert.equal(ac(""), "06:22");
-  assert.equal(ac("45"), "07:07");
-  assert.equal(ac("200"), "06:22"); // 07:52 − 200 dk imsaktan önce olurdu → imsak
-  assert.equal(ac("0"), "06:22");
-  assert.equal(ac("abc"), "06:22");
+// Fixture (03.12 10:00 → bir sonraki gece): imsak 06:22, güneş 07:52 → camide: güneş modunda 07:22, imsak modunda 06:52.
+// Uyanma saati = camide vakti − dakika. Güneş modunda imsak sınırdır (en çok 60 dk); imsak modunda sınır 120 dk'dır.
+const sabahSaati = (mod, deger) => {
+  const a = hazir(yerel("03.12", "10:00"));
+  a.js(`setCamideMode(${JSON.stringify(mod)})`);
+  a.js(`dkInput.value = ${JSON.stringify(deger)}`);
+  return goster(a).sabahTime;
+};
+
+test("Güneşten 30 dk önce seçiliyken: uyanma saati camide vaktinden (07:22) geriye sayılır; imsaktan öne geçemez", () => {
+  assert.equal(sabahSaati("gunes", ""), "06:22");   // süre yok → imsak
+  assert.equal(sabahSaati("gunes", "1"), "07:21");
+  assert.equal(sabahSaati("gunes", "45"), "06:37");
+  assert.equal(sabahSaati("gunes", "60"), "06:22"); // tam sınır = imsak
+  assert.equal(sabahSaati("gunes", "200"), "06:22"); // sınırı aşınca imsak
+  assert.equal(sabahSaati("gunes", "0"), "06:22");
+  assert.equal(sabahSaati("gunes", "abc"), "06:22");
+});
+
+test("İmsaktan 30 dk sonra seçiliyken: uyanma saati camide vaktinden (06:52) geriye sayılır; 120 dk'ya kadar imsaktan önceye de inebilir", () => {
+  assert.equal(sabahSaati("imsak", ""), "06:22");    // süre yok → imsak
+  assert.equal(sabahSaati("imsak", "1"), "06:51");
+  assert.equal(sabahSaati("imsak", "30"), "06:22");  // camide − 30 dk = imsak
+  assert.equal(sabahSaati("imsak", "57"), "05:55");
+  assert.equal(sabahSaati("imsak", "120"), "04:52"); // sınırın kendisi geçerli
+  assert.equal(sabahSaati("imsak", "0"), "06:22");
+  assert.equal(sabahSaati("imsak", "abc"), "06:22");
+});
+
+test("İmsak modunda 120 dk aşılırsa saat 120. dakikada (camide − 120 dk) sabit kalır ve kutuya 120 yazılır", () => {
+  for (const v of ["121", "200", "999"]) assert.equal(sabahSaati("imsak", v), "04:52", v); // 06:52 − 120 dk
+  const a = hazir(yerel("03.12", "10:00"));
+  a.js('setCamideMode("imsak")');
+  goster(a);
+  a.js('dkInput.value = "121"');
+  assert.equal(a.js("getSabahOffset()"), 120); // kutu henüz düzeltilmeden bile hesap 120'de kalır
+  assert.equal(a.js("clampOffsetInput(dkInput)"), true);
+  assert.equal(Number(a.ogeAl("dkInput").value), 120);
+  assert.equal(a.js("getSabahOffset()"), 120);
+  a.js('dkInput.value = "500"; onOffsetChange()'); // yazarken de aynı: kutu 120'ye döner, saat sabit, kayıt güncellenir
+  assert.equal(Number(a.ogeAl("dkInput").value), 120);
+  assert.equal(a.ogeAl("sabahTime").textContent, "04:52");
+  assert.equal(a.depo.getItem("kiyamul-leyl.sabahOffset.imsak.v2"), "120");
 });
 
 test("Camide farz vakti: güneşten 30 dk önce ya da imsaktan 30 dk sonra", () => {
   const a = hazir(yerel("03.12", "10:00"));
   assert.equal(goster(a).camideTime, "07:22");
-  a.js('camideMode = "imsak"');
+  a.js('setCamideMode("imsak")');
   assert.equal(goster(a).camideTime, "06:52");
 });
 
-test("Süre kutusu sınırı: o günün imsak–güneş farkı (90 dk) üstü kırpılır", () => {
+test("Süre kutusu sınırı: güneş modunda camide vakti–imsak farkı (60 dk), imsak modunda 120 dk", () => {
   const a = hazir(yerel("03.12", "10:00"));
   goster(a);
-  assert.equal(a.ogeAl("dkInput").max, "90");
+  assert.equal(a.ogeAl("dkInput").max, "60");
   a.js('dkInput.value = "200"');
   assert.equal(a.js("clampOffsetInput(dkInput)"), true);
-  assert.equal(Number(a.ogeAl("dkInput").value), 90);
-  assert.equal(a.js("getSabahOffset()"), 90);
+  assert.equal(Number(a.ogeAl("dkInput").value), 60);
+  assert.equal(a.js("getSabahOffset()"), 60);
+  a.js('setCamideMode("imsak", true)');
+  assert.equal(a.ogeAl("dkInput").max, "120");
+  assert.match(a.ogeAl("dkInput").title, /En fazla 120 dk/);
+});
+
+test("Her camide seçeneğinin süresi ayrı saklanır; seçenek değişince kendi değeri gelir", () => {
+  const a = hazir(yerel("03.12", "10:00"));
+  const kutu = () => a.ogeAl("dkInput").value;
+  a.js('dkInput.value = "27"; onOffsetChange()');
+  assert.equal(a.depo.getItem("kiyamul-leyl.sabahOffset.gunes.v2"), "27");
+  a.js('setCamideMode("imsak", true)');
+  assert.equal(kutu(), "");                          // imsak seçeneğinin değeri henüz yok
+  a.js('dkInput.value = "57"; onOffsetChange()');
+  assert.equal(a.depo.getItem("kiyamul-leyl.sabahOffset.imsak.v2"), "57");
+  assert.equal(a.ogeAl("sabahTime").textContent, "05:55");
+  a.js('setCamideMode("gunes", true)');
+  assert.equal(kutu(), "27");                        // güneş değeri korunmuş
+  assert.equal(a.ogeAl("sabahTime").textContent, "06:55"); // 07:22 − 27
+  a.js('setCamideMode("imsak", true)');
+  assert.equal(kutu(), "57");
+});
+
+test("Açılışta kayıtlı seçenek ve onun süresi yüklenir", () => {
+  const imsak = yukle("app.js", { onDepo: { "kiyamul-leyl.camideMode.v1": "imsak", "kiyamul-leyl.sabahOffset.imsak.v2": "40", "kiyamul-leyl.sabahOffset.gunes.v2": "10" } });
+  assert.equal(imsak.ogeAl("dkInput").value, "40");
+  const gunes = yukle("app.js", { onDepo: { "kiyamul-leyl.sabahOffset.imsak.v2": "40", "kiyamul-leyl.sabahOffset.gunes.v2": "10" } });
+  assert.equal(gunes.ogeAl("dkInput").value, "10");
+});
+
+test("Eski sürümün kayıtlı süresi (güneşe göre) 30 dk düşülerek taşınır: uyanma saati aynı kalır", () => {
+  const eski = yukle("app.js", { onDepo: { "kiyamul-leyl.sabahOffset.v1": "57" } });
+  assert.equal(eski.depo.getItem("kiyamul-leyl.sabahOffset.gunes.v2"), "27");
+  assert.equal(eski.depo.getItem("kiyamul-leyl.sabahOffset.v1"), null); // eski kayıt silinir
+  assert.equal(eski.ogeAl("dkInput").value, "27");
+  const kucuk = yukle("app.js", { onDepo: { "kiyamul-leyl.sabahOffset.v1": "20" } });
+  assert.equal(kucuk.depo.getItem("kiyamul-leyl.sabahOffset.gunes.v2"), "1"); // camide vaktinden sonrası temsil edilemez → en az 1
+  const var_ = yukle("app.js", { onDepo: { "kiyamul-leyl.sabahOffset.v1": "57", "kiyamul-leyl.sabahOffset.gunes.v2": "33" } });
+  assert.equal(var_.depo.getItem("kiyamul-leyl.sabahOffset.gunes.v2"), "33"); // yeni kayıt varsa üzerine yazılmaz
+  const bozuk = yukle("app.js", { onDepo: { "kiyamul-leyl.sabahOffset.v1": "abc" } });
+  assert.equal(bozuk.depo.getItem("kiyamul-leyl.sabahOffset.gunes.v2"), null);
+  assert.equal(bozuk.depo.getItem("kiyamul-leyl.sabahOffset.v1"), null);
 });
 
 // ---------- duha ve kerahat ----------

@@ -38,6 +38,15 @@ test("app.js'in aradığı her öğe index.html'de var (kimlik ve sınıf)", () 
     for (const s of m[1].matchAll(/\.([\w-]+)/g)) assert.ok(siniflar.has(s[1]), `index.html'de .${s[1]} sınıfı yok (${m[1]})`);
 });
 
+test("Sabah kartındaki turuncu rozet iki camide seçeneğinde de görünür; süre etiketi 'Camide Farz Namazı Vaktinden Önce (dk):'", () => {
+  const css = oku("style.css"), html = oku("index.html");
+  assert.ok(!/camide-imsak/.test(css), "imsak modunda rozeti gizleyen/değiştiren kural kalmış");
+  assert.ok(!/\.time-row[^{]*\{[^}]*visibility\s*:\s*hidden/.test(css), ".time-row gizleniyor");
+  assert.ok(!oku("app.js").includes("camide-imsak"));
+  assert.equal([...html.matchAll(/class="dk-label"[^>]*>([^<]+)</g)].map((m) => m[1]).join("|"), "Camide Farz Namazı Vaktinden Önce (dk):");
+  assert.ok(/\.dk-label\s*\{[^}]*\}/.test(css) && !/\.dk-label\s*\{[^}]*nowrap/.test(css), "uzun etiket satıra sığmazsa alta geçebilmeli");
+});
+
 test("Kart kimlikleri, vakit satırları ve kaynak listesi app.js ile index.html'de uyumlu", () => {
   const html = oku("index.html"), a = yukle("app.js");
   const var_ = new Set(kimlikler(html));
