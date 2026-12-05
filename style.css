@@ -358,11 +358,13 @@ select {
     white-space: nowrap;
 }
 .sabah-camide-card .dk-group {
-    display: flex;
-    align-items: center;
+    display: block;
     line-height: 1.2;
-    gap: 4px;
-    flex-shrink: 0;
+}
+.sabah-camide-card .dk-group .dk-input {
+    display: inline-block;
+    vertical-align: middle;
+    margin-left: 4px;
 }
 .sabah-camide-card .dk-label {
     font-size: 8px;
