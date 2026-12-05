@@ -366,7 +366,7 @@ select {
 }
 .sabah-camide-card .dk-label {
     font-size: 8px;
-    color: var(--accent-blue-soft);
+    color: #E2E8F0;
 }
 .sabah-camide-card .dk-input {
     width: 23.5px;
@@ -451,7 +451,7 @@ select {
     font: inherit;
     font-size: 10.5px;
     line-height: 1.4;
-    color: var(--accent-blue-soft);
+    color: #E2E8F0;
     text-align: left;
     -webkit-tap-highlight-color: transparent;
 }

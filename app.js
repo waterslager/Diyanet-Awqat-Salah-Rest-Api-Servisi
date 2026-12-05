@@ -763,9 +763,9 @@ function refreshVakitList(force) {
    show: görünen saat(ler), k: kerahat → vakit sürerken kırmızı ve ⛔; Duha'da tersi: vakit dışında sarı, vakit içinde yeşil) */
 const DK_LIST = [
   { id: "dkDuha",   s: "duha",    e: "duhaEnd", show: ["duha", "duhaEnd"] },
-  { id: "dkSabah",  s: "gunes",   e: "sabahEnd", show: ["sabahEnd"], k: 1 },
-  { id: "dkOgle",   s: "ogleK",   e: "ogle",     show: ["ogleK"],    k: 1 },
-  { id: "dkIkindi", s: "ikindiK", e: "aksam",    show: ["ikindiK"],  k: 1 }
+  { id: "dkSabah",  s: "gunes",   e: "sabahEnd", show: ["sabahEnd"], k: 1, n: "Sabah" },
+  { id: "dkOgle",   s: "ogleK",   e: "ogle",     show: ["ogleK"],    k: 1, n: "Öğle" },
+  { id: "dkIkindi", s: "ikindiK", e: "aksam",    show: ["ikindiK"],  k: 1, n: "İkindi" }
 ];
 
 /* Duha başlangıcı = imsak + (akşam − imsak)/4; artık saniyeler dakikaya ileri yuvarlanır (8:19:15 → 8:20)
@@ -791,7 +791,12 @@ function refreshDuhaKerahat() {
     const day = T0 && (now >= T0.aksam ? T1 : T0);
     const on = !!day && now >= day[c.s] && now < day[c.e];
     el.classList.toggle("red", !!day && !!c.k === on);
-    if (c.k) el.querySelector(".dk-no").hidden = !on;
+    if (c.k) {
+      el.querySelector(".dk-no").hidden = !on;
+      const ttl = el.querySelector(".dk-ttl");
+      if (!ttl.dataset.off) ttl.dataset.off = ttl.textContent;
+      setText(ttl, on ? c.n + " Kerahat Vakti (Aktif)" : ttl.dataset.off);
+    }
     setText(rng, day ? c.show.map((k) => fmt(new Date(day[k]))).join(" – ") : "--:--");
     if (cd) {
       cd.hidden = !on;
