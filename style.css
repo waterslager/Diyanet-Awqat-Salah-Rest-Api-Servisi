@@ -367,7 +367,7 @@ select {
 .sabah-camide-card .dk-label {
     font-size: 8px;
     color: #A6B9D9;
-    max-width: 16em; /* ilk satır "...Vaktinden" ile biter; kutu yazının hemen yanında kalır */
+    max-width: 10.6em; /* iki satır: "Camide Farz Namazı" / "Vaktinden Önce (dk):"; kutu yazının hemen yanında kalır */
 }
 .sabah-camide-card .dk-input {
     width: 23.5px;
