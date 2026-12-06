@@ -199,7 +199,7 @@ select {
 .data-badge {
   display: flex; align-items: center; justify-content: center; gap: 6px;
   margin: 0 0 12px; padding: 2px 12px; border-radius: 999px;
-  font-size: 0.66rem; color: var(--muted, #94a3b8);
+  font-size: 0.66rem; color: #A6B9D9;
   background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
 }
 .data-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; flex: none; }
@@ -281,7 +281,7 @@ select {
 
 .kota-link {
     display: table;
-    margin: 8px auto 0;
+    margin: 0 auto 12px;
     padding: 6px 14px;
     border: 1px solid var(--card-border);
     border-radius: 999px;
