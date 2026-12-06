@@ -154,7 +154,7 @@ select {
 .result-sub {
     font-size: 9px;
     line-height: 1.4;
-    color: var(--accent-blue-soft);
+    color: #A6B9D9;
     margin-top: 3px;
 }
 .sub-label {
