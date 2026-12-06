@@ -947,7 +947,7 @@ function fitSourceNote() {
   if (!box) return;
   box.classList.remove("wrap");
   box.style.fontSize = "";
-  const lines = box.querySelectorAll(".src-line:not(.hidden)");
+  const lines = box.querySelectorAll(".src-line:not(.hidden):not(.src-loc)");
   let size = parseFloat(getComputedStyle(box).fontSize);
   const over = () => Array.prototype.some.call(lines, (l) => l.scrollWidth > l.clientWidth + 0.5);
   while (over() && size > 7) { size -= 0.25; box.style.fontSize = size + "px"; }

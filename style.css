@@ -274,7 +274,7 @@ select {
 .src-dom { color: var(--accent-blue-soft); }
 .src-line { white-space: nowrap; overflow: hidden; }
 .source-note.wrap .src-line { white-space: normal; }
-.src-loc { margin-top: 3px; color: #8aa3d6; }
+.src-loc { margin-top: 3px; color: #8aa3d6; font-size: 10px; white-space: normal; } /* Konum satırı alt bilgi küçülmesinden etkilenmez (claude_index.html ile aynı boyut) */
 .src-loc-val { color: #00e676; font-weight: 700; }
 .il-card.src-card .il-city.small { font-size: 9.5px; }
 .card-icon img { display: block; }
