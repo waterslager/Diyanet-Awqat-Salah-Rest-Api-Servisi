@@ -419,7 +419,7 @@ select {
 .imsak-gunes-mini .imsak-color { color: var(--accent-green-bar); }
 .imsak-gunes-mini .gunes-color { color: var(--accent-red); }
 .camide-label {
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.3px;
     color: var(--accent-green);
     font-weight: 700;
@@ -456,6 +456,7 @@ select {
     text-align: left;
     -webkit-tap-highlight-color: transparent;
 }
+.camide-opt + .camide-opt { margin-top: 3px; }
 .camide-opt::after { content: ""; position: absolute; inset: -3px -6px; }
 .camide-chk {
     position: relative;
@@ -515,15 +516,15 @@ select {
 
 .dk-box { display: flex; flex-direction: column; gap: 1mm; margin-bottom: 1mm; }
 .dk-box [hidden] { display: none; }
-.dk-card { border-radius: 9px; padding: 2px 8px 3px; background: var(--accent-green-bar); color: var(--text-dark); }
+.dk-card { border-radius: 9px; padding: 2.5px 8px; background: var(--accent-green-bar); color: var(--text-dark); }
 .dk-card.dk-k { position: relative; background: #f97316; }
 .dk-card.red { background: var(--accent-red); }
 #dkDuha.red { background: var(--accent-yellow); }
 .dk-top { display: flex; align-items: center; gap: 6px; }
 .dk-ttl { font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
 .dk-no { position: absolute; left: max(69%, 206px); top: 50%; transform: translate(-50%, -50%); font-size: 1rem; line-height: 1; }
-.dk-rng { margin-left: auto; font-size: 1.1rem; font-weight: 700; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dk-cd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; background: #fff; color: var(--text-dark); font-weight: 700; border-radius: 5px; padding: 0 6px; margin-top: 1px; line-height: 1.15; }
+.dk-rng { position: relative; top: 0.5px; margin-left: auto; font-size: 1.1rem; font-weight: 700; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dk-cd { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #fff; color: var(--text-dark); font-weight: 700; border-radius: 5px; padding: 1px 6px; margin-top: 1px; line-height: 1; }
 .dk-cd span { font-size: 0.62rem; }
 .dk-cd b { font-size: 0.9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 

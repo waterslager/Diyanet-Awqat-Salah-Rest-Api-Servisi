@@ -117,8 +117,8 @@ const TURKEY_ID = "2";
 let source = "diyanet";
 const IL_LIST_TIMEOUT_MS = 6000;
 const SOURCE_INFO = {
-  diyanet:     { note: "Diyanet İşleri Başkanlığı", domain: "awqatsalah.diyanet.gov.tr", freq: "Açılışta Worker'daki son kayıt gösterilir; sayfa yenilenince Diyanet'ten canlı güncellenir." },
-  diyanetlive: { note: "Diyanet İşleri Başkanlığı", domain: "awqatsalah.diyanet.gov.tr", freq: "Her açılışta ve yenilemede Diyanet'ten anlık alınır." },
+  diyanet:     { note: "Diyanet İşleri Başkanlığı", domain: "awqatsalah.diyanet.gov.tr", freq: "" },
+  diyanetlive: { note: "Diyanet İşleri Başkanlığı", domain: "awqatsalah.diyanet.gov.tr", freq: "Her açılışta ve yenilemede Diyanet'ten anlık canlı veri alınır." },
   imsakiyem: { note: "Diyanet İşleri Başkanlığı", domain: "ezanvakti.imsakiyem.com", freq: "Her açılışta otomatik güncellenir." },
   emushaf:   { note: "Diyanet İşleri Başkanlığı", domain: "ezanvakti.emushaf.net", freq: "Her açılışta otomatik güncellenir." },
   aladhan:   { note: "AlAdhan · Diyanet yöntemi", domain: "api.aladhan.com", freq: "Her açılışta otomatik güncellenir." }
@@ -331,11 +331,8 @@ async function getVakitlerAladhan(ilEn, signal) {
   return out;
 }
 
-let forceLiveNext = false;
-try { const nav = performance.getEntriesByType("navigation")[0]; forceLiveNext = !!(nav && nav.type === "reload"); } catch (e) {}
-
 let proxyMeta = null;
-async function getVakitlerProxy(loc, signal, live) {
+async function getVakitlerProxy(loc, signal, live) { // live yalnızca "Anlık Canlı Veri" kaynağında true
   const url = DIYANET_PROXY + "/?stateId=" + encodeURIComponent(loc.ilId) +
     "&il=" + encodeURIComponent(loc.ilAd || "") + (live ? "&nocache=1" : "");
   proxyMeta = null;
@@ -346,8 +343,8 @@ async function getVakitlerProxy(loc, signal, live) {
   return mapDays(data);
 }
 
-function getVakitler(src, loc, signal, forceLive) {
-  if (src === "diyanet" || src === "diyanetlive") return getVakitlerProxy(loc, signal, src === "diyanetlive" || !!forceLive);
+function getVakitler(src, loc, signal) {
+  if (src === "diyanet" || src === "diyanetlive") return getVakitlerProxy(loc, signal, src === "diyanetlive");
   if (src === "emushaf") return getVakitlerEmushaf(loc.ilceId, signal);
   if (src === "aladhan") return getVakitlerAladhan(loc.ilEn, signal);
   return getVakitlerImsakiyem(loc.ilceId, signal);
@@ -521,7 +518,7 @@ function calcDerived(period) {
   return { teheccud, seher, sabah, cami, imsak, aksam, gunes };
 }
 
-async function loadAndRender(forceLive) {
+async function loadAndRender() {
   if (!state.location) { setStatus("Lütfen il seçin."); return; }
   if (!state.location.ilceId) {
     setStatus("Vakit verisi hazırlanıyor…"); return;
@@ -529,8 +526,6 @@ async function loadAndRender(forceLive) {
   const myRequestId = ++state.requestId;
   const mySource = source;
   const myLoc = state.location;
-  const live = !!forceLive || forceLiveNext;
-  forceLiveNext = false;
 
   if (state.abortController) state.abortController.abort();
   state.abortController = new AbortController();
@@ -541,7 +536,7 @@ async function loadAndRender(forceLive) {
   setStatus(haveShown ? "Güncel vakitler alınıyor…" : "Vakitler çekiliyor…");
 
   try {
-    const times = await getVakitler(mySource, myLoc, myAbortController.signal, live);
+    const times = await getVakitler(mySource, myLoc, myAbortController.signal);
 
     if (myRequestId !== state.requestId) return;
 
@@ -963,7 +958,9 @@ function updateSourceUI() {
   srcDisplay.classList.toggle("small", srcDisplay.textContent.length > 36);
   document.getElementById("srcNote").textContent = info.note;
   document.getElementById("srcDomain").textContent = info.domain;
-  document.getElementById("srcFreq").textContent = info.freq;
+  const freqEl = document.getElementById("srcFreq");
+  freqEl.textContent = info.freq;
+  freqEl.classList.toggle("hidden", !info.freq); // metni olmayan kaynakta satır gizlenir
   // Kota bağlantısı yalnızca Diyanet kaynaklarında görünür (kota.html aynı klasörde, uygulama içinde açılır)
   document.getElementById("kotaLink").classList.toggle("hidden", !(source === "diyanet" || source === "diyanetlive"));
   fitSourceNote();
@@ -1163,7 +1160,7 @@ window.addEventListener("pageshow", (e) => { if (e.persisted) onVisible(); });
     if (now - lastRefreshAt < 1500) return;
     lastRefreshAt = now;
     retryCount = 0;
-    loadAndRender(true);
+    loadAndRender();
   }, { passive: true });
 })();
 
